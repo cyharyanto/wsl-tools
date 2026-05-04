@@ -7,6 +7,7 @@
     Copyright         = '(c) 2026 Christoforus Yoga Haryanto. MIT License.'
     Description       = 'Inspect and maintain WSL2 distros from the Windows host: list, report disk usage, compact ext4.vhdx.'
     PowerShellVersion = '5.1'
+    FormatsToProcess  = @('WslTools.Format.ps1xml')
     FunctionsToExport = @('Get-WslDistro', 'Get-WslDiskUsage', 'Optimize-WslVhdx')
     CmdletsToExport   = @()
     VariablesToExport = @()

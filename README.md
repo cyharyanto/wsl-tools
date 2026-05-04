@@ -13,7 +13,7 @@ A small PowerShell module for inspecting and maintaining WSL2 distros from the W
 | Cmdlet | What it does |
 |---|---|
 | `Get-WslDistro` | List installed distros with their state and vhdx paths. |
-| `Get-WslDiskUsage` | Report each distro's vhdx size on the host, and optionally bytes used inside. |
+| `Get-WslDiskUsage` | Report each distro's vhdx size on the host plus a best-effort reclaimable estimate from inside the distro. |
 | `Optimize-WslVhdx` | Reclaim space from a grown `ext4.vhdx` via diskpart. Self-elevates (UAC). |
 
 ## Requirements
@@ -34,11 +34,57 @@ Import-Module .\wsl-tools\WslTools
 
 ```powershell
 Get-WslDistro
-Get-WslDiskUsage -IncludeInside | Format-Table
+Get-WslDiskUsage             # default: best-effort inside-distro probe
+Get-WslDiskUsage -HostOnly   # skip inside probe (faster, no distro startup)
 Optimize-WslVhdx -Distribution Ubuntu -Verbose
 ```
 
 See [`examples/`](examples/) for runnable scripts.
+
+## Example: reclaiming 90 GB from an Ubuntu WSL2 distro
+
+A common scenario: your Windows C: drive is filling up and you can't see where the space went. WSL2 stores each distro's filesystem in an `ext4.vhdx` file that grows as you write data but never shrinks on its own — even after you delete files inside the distro or run `fstrim`. After a year of development work, an Ubuntu vhdx can easily balloon to 200 GB on the host while only ~100 GB is actually used inside.
+
+### 1. Find which distro is hogging disk space
+
+```powershell
+PS> Get-WslDiskUsage | Sort-Object VhdxSizeBytes -Descending
+
+Name             State           Size   UsedInside  Reclaimable VhdxPath
+----             -----           ----   ----------  ----------- --------
+Ubuntu           Stopped     205.25 GB   115.00 GB     90.25 GB C:\Users\you\AppData\Local\Packages\CanonicalGroupLim...\ext4.vhdx
+Debian           Stopped      26.38 GB     8.20 GB     18.18 GB C:\Users\you\AppData\Local\wsl\{...}\ext4.vhdx
+archlinux        Stopped      11.44 GB     6.10 GB      5.34 GB C:\Users\you\AppData\Local\wsl\{...}\ext4.vhdx
+docker-desktop   Stopped     112.00 MB                          C:\Users\you\AppData\Local\Docker\wsl\main\ext4.vhdx
+```
+
+The Ubuntu vhdx has roughly 90 GB of empty space inside it that is invisible to Windows. Reclaim it by compacting the vhdx.
+
+### 2. Compact the vhdx
+
+> [!IMPORTANT]
+> Quit Docker Desktop fully from the system tray before running `Optimize-WslVhdx`. While Docker Desktop is running, `wsl --shutdown` is effectively a no-op because Docker keeps the WSL2 utility VM alive, and the compact will fail with `file is being used by another process`.
+
+```powershell
+PS> Optimize-WslVhdx -Distribution Ubuntu -RunFstrim -Verbose
+
+Distribution    : Ubuntu
+VhdxPath        : C:\Users\you\AppData\Local\Packages\CanonicalGroupLim...\ext4.vhdx
+SizeBeforeBytes : 220336553984
+SizeAfterBytes  : 148771672064
+SizeBeforeGB    : 205.25
+SizeAfterGB     : 138.57
+ReclaimedGB     : 66.68
+```
+
+What happened, end-to-end:
+
+1. `sudo fstrim -av` ran inside Ubuntu to mark unused blocks free.
+2. `wsl --shutdown` released the vhdx handle on the Windows side.
+3. The cmdlet self-elevated via UAC and ran `diskpart compact vdisk` against the file.
+4. The Ubuntu vhdx shrank from 205.25 GB to 138.57 GB, freeing about 67 GB on the C: drive.
+
+For "find the distro with the most reclaimable space and compact it" in one shot, see [`examples/Optimize-LargestDistro.ps1`](examples/Optimize-LargestDistro.ps1).
 
 ## Compacting: known gotcha
 

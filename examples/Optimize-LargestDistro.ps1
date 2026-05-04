@@ -15,9 +15,9 @@ param(
 
 Import-Module (Join-Path $PSScriptRoot '..\WslTools\WslTools.psd1') -Force
 
-$target = Get-WslDiskUsage -IncludeInside |
-    Where-Object { $_.ReclaimableGB -ne $null } |
-    Sort-Object ReclaimableGB -Descending |
+$target = Get-WslDiskUsage |
+    Where-Object { $null -ne $_.ReclaimableBytes } |
+    Sort-Object ReclaimableBytes -Descending |
     Select-Object -First 1
 
 if (-not $target) {
@@ -25,8 +25,8 @@ if (-not $target) {
     return
 }
 
-Write-Host ("Largest reclaimable: {0} ({1} GB reclaimable, vhdx {2} GB)" -f `
-    $target.Name, $target.ReclaimableGB, $target.VhdxSizeGB)
+Write-Host ("Largest reclaimable: {0} ({1} reclaimable, vhdx {2})" -f `
+    $target.Name, $target.Reclaimable, $target.Size)
 
 if ($PSCmdlet.ShouldProcess($target.Name, 'Optimize-WslVhdx')) {
     Optimize-WslVhdx -Distribution $target.Name -Force:$Force -RunFstrim:$RunFstrim -Verbose

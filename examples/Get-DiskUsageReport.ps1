@@ -1,23 +1,18 @@
 <#
 .SYNOPSIS
-Print a disk usage report for all WSL distros.
+Print a disk usage report for all WSL distros, sorted by host vhdx size.
 
 .DESCRIPTION
-Imports the WslTools module and emits a sorted table of vhdx sizes.
-With -IncludeInside, also reports bytes used inside each distro and a
-reclaimable estimate (will start stopped distros briefly).
+Imports the WslTools module and emits the default-formatted table from
+Get-WslDiskUsage. By default this attempts a best-effort inside-distro
+probe to estimate reclaimable space. Use -HostOnly to skip the inside
+probe (faster; will not start any stopped distros).
 #>
 [CmdletBinding()]
 param(
-    [switch]$IncludeInside
+    [switch]$HostOnly
 )
 
 Import-Module (Join-Path $PSScriptRoot '..\WslTools\WslTools.psd1') -Force
 
-$rows = Get-WslDiskUsage -IncludeInside:$IncludeInside | Sort-Object VhdxSizeBytes -Descending
-
-if ($IncludeInside) {
-    $rows | Format-Table Name, State, VhdxSizeGB, UsedInsideGB, ReclaimableGB, VhdxPath -AutoSize
-} else {
-    $rows | Format-Table Name, State, VhdxSizeGB, VhdxPath -AutoSize
-}
+Get-WslDiskUsage -HostOnly:$HostOnly | Sort-Object VhdxSizeBytes -Descending
