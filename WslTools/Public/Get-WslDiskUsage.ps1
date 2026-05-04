@@ -1,30 +1,40 @@
 function Get-WslDiskUsage {
 <#
 .SYNOPSIS
-Report disk usage for WSL distros: vhdx size on host, optionally bytes used inside.
+Report disk usage for WSL distros: vhdx size on host, plus a best-effort
+reclaimable estimate from inside each distro.
 
 .DESCRIPTION
-For each distro (or one named via -Distribution), returns vhdx size on the
-Windows host. With -IncludeInside, also runs `df -B1 /` inside the distro to
-report bytes actually used and a reclaimable estimate (host_size - used_inside).
-The -IncludeInside switch will start stopped distros briefly.
+For each distro (or one named via -Distribution), returns:
+  - VhdxSizeBytes / Size : the vhdx file size on the Windows host
+  - UsedInsideBytes / UsedInside : bytes actually used inside the distro
+  - ReclaimableBytes / Reclaimable : (vhdx size) - (used inside)
+
+By default the inside check is attempted for every distro on a best-effort
+basis; failures (distro can't start, df can't run, etc.) leave the inside
+fields null and continue. Use -HostOnly to skip the inside check entirely
+(faster, no distros are started).
 
 .PARAMETER Distribution
 Limit output to one distro by name.
 
-.PARAMETER IncludeInside
-Also report bytes used inside each distro (requires running the distro).
+.PARAMETER HostOnly
+Skip the inside-distro df probe. Returns vhdx size on host only; faster and
+will not start any stopped distros.
 
 .EXAMPLE
-Get-WslDiskUsage | Format-Table
+Get-WslDiskUsage
 
 .EXAMPLE
-Get-WslDiskUsage -IncludeInside | Sort-Object ReclaimableGB -Descending
+Get-WslDiskUsage -HostOnly
+
+.EXAMPLE
+Get-WslDiskUsage | Sort-Object ReclaimableBytes -Descending
 #>
     [CmdletBinding()]
     param(
         [string]$Distribution,
-        [switch]$IncludeInside
+        [switch]$HostOnly
     )
 
     $distros = Get-WslDistro
@@ -40,33 +50,30 @@ Get-WslDiskUsage -IncludeInside | Sort-Object ReclaimableGB -Descending
             VhdxPath         = $d.VhdxPath
             VhdxSizeBytes    = $d.VhdxSizeBytes
             VhdxSizeGB       = if ($d.VhdxSizeBytes) { [math]::Round($d.VhdxSizeBytes / 1GB, 2) } else { $null }
+            Size             = Format-WslSize -Bytes $d.VhdxSizeBytes
             UsedInsideBytes  = $null
             UsedInsideGB     = $null
+            UsedInside       = ''
+            ReclaimableBytes = $null
             ReclaimableGB    = $null
+            Reclaimable      = ''
         }
 
-        if ($IncludeInside -and $d.VhdxPath) {
-            $prevUtf8 = $env:WSL_UTF8
-            $env:WSL_UTF8 = '1'
-            try {
-                $df = & wsl.exe -d $d.Name -- df -B1 / 2>$null
-                if ($LASTEXITCODE -eq 0 -and $df) {
-                    $line = $df | Select-Object -Last 1
-                    if ($line -match '^\S+\s+(\d+)\s+(\d+)\s+(\d+)') {
-                        $usedBytes = [int64]$Matches[2]
-                        $row.UsedInsideBytes = $usedBytes
-                        $row.UsedInsideGB    = [math]::Round($usedBytes / 1GB, 2)
-                        $row.ReclaimableGB   = [math]::Round(($d.VhdxSizeBytes - $usedBytes) / 1GB, 2)
-                    }
-                } else {
-                    Write-Warning "Could not read df from $($d.Name) (exit $LASTEXITCODE)."
-                }
-            } finally {
-                if ($null -eq $prevUtf8) { Remove-Item Env:WSL_UTF8 -ErrorAction SilentlyContinue }
-                else { $env:WSL_UTF8 = $prevUtf8 }
+        if (-not $HostOnly -and $d.VhdxPath) {
+            $usedBytes = Get-WslDistroUsedBytes -Distribution $d.Name
+            if ($null -ne $usedBytes) {
+                $reclaim = $d.VhdxSizeBytes - $usedBytes
+                $row.UsedInsideBytes  = $usedBytes
+                $row.UsedInsideGB     = [math]::Round($usedBytes / 1GB, 2)
+                $row.UsedInside       = Format-WslSize -Bytes $usedBytes
+                $row.ReclaimableBytes = $reclaim
+                $row.ReclaimableGB    = [math]::Round($reclaim / 1GB, 2)
+                $row.Reclaimable      = Format-WslSize -Bytes $reclaim
             }
         }
 
-        [pscustomobject]$row
+        $obj = [pscustomobject]$row
+        $obj.PSObject.TypeNames.Insert(0, 'WslTools.DiskUsage')
+        $obj
     }
 }

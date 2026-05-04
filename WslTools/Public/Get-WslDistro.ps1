@@ -7,7 +7,7 @@ List installed WSL distributions with their state and vhdx paths.
 Reads HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss to enumerate distros,
 then queries `wsl --list --running` to determine which are currently running.
 Returns one PSCustomObject per distro with Name, Version, State, BasePath,
-VhdxPath, and VhdxSizeBytes.
+VhdxPath, VhdxSizeBytes, and Size (human-readable string).
 
 .EXAMPLE
 Get-WslDistro
@@ -49,14 +49,18 @@ Get-WslDistro | Where-Object State -eq 'Running'
         $base = $p.BasePath -replace '^\\\\\?\\', ''
         $vhdx = Join-Path $base 'ext4.vhdx'
         $vhdxExists = Test-Path $vhdx
+        $vhdxSize = if ($vhdxExists) { (Get-Item $vhdx).Length } else { $null }
 
-        [pscustomobject]@{
+        $obj = [pscustomobject]@{
             Name          = $p.DistributionName
             Version       = $p.Version
             State         = if ($running.ContainsKey($p.DistributionName)) { 'Running' } else { 'Stopped' }
             BasePath      = $base
             VhdxPath      = if ($vhdxExists) { $vhdx } else { $null }
-            VhdxSizeBytes = if ($vhdxExists) { (Get-Item $vhdx).Length } else { $null }
+            VhdxSizeBytes = $vhdxSize
+            Size          = Format-WslSize -Bytes $vhdxSize
         }
+        $obj.PSObject.TypeNames.Insert(0, 'WslTools.Distro')
+        $obj
     }
 }
