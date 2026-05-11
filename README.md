@@ -15,6 +15,9 @@ A small PowerShell module for inspecting and maintaining WSL2 distros from the W
 | `Get-WslDistro` | List installed distros with their state and vhdx paths. |
 | `Get-WslDiskUsage` | Report each distro's vhdx size on the host plus a best-effort reclaimable estimate from inside the distro. |
 | `Optimize-WslVhdx` | Reclaim space from a grown `ext4.vhdx` via diskpart. Self-elevates (UAC). |
+| `Get-MsStoreAutoUpdate` | Report whether Microsoft Store background auto-updates are off (policy + scan tasks). Read-only, no admin. |
+| `Disable-MsStoreAutoUpdate` | Stop Store from auto-updating WSL (and other Store apps) in the background. Self-elevates (UAC). |
+| `Enable-MsStoreAutoUpdate` | Reverse of `Disable-MsStoreAutoUpdate`. Self-elevates (UAC). |
 
 ## Requirements
 
@@ -85,6 +88,45 @@ What happened, end-to-end:
 4. The Ubuntu vhdx shrank from 205.25 GB to 138.57 GB, freeing about 67 GB on the C: drive.
 
 For "find the distro with the most reclaimable space and compact it" in one shot, see [`examples/Optimize-LargestDistro.ps1`](examples/Optimize-LargestDistro.ps1).
+
+## Stopping Microsoft Store from auto-upgrading WSL in the background
+
+WSL itself ships as a Microsoft Store Appx package (`MicrosoftCorporationII.WindowsSubsystemForLinux`). Store updates the package in the background on its own schedule. If your Docker Desktop / running distros happen to be using `C:\Program Files\WSL\*` when Store fires, the MSI step of the upgrade can fail with:
+
+```
+MsiInstaller 11922 (Error) Error 1922. Service 'WSL Service' (WSLService) could not be deleted.
+MsiInstaller 11708        Installation failed.
+```
+
+When that happens the WSL utility VM is restarted mid-failure, all your running distros (including Docker Desktop's `docker-desktop` distro) drop, and Docker bounces. Store then keeps retrying the same failing upgrade every few hours.
+
+On Windows 11 build 26200 (Canary) and similar recent builds, the Microsoft Store UI no longer exposes a permanent "App updates off" toggle — only Pause 1–5 weeks. The two layers underneath that gate Store auto-updates still work though:
+
+| Layer | Mechanism |
+|---|---|
+| Policy | `HKLM\SOFTWARE\Policies\Microsoft\WindowsStore!AutoDownload = 2` — Store may notify, may not auto-install. |
+| Background scan | `\Microsoft\Windows\InstallService\ScanForUpdates` and `ScanForUpdatesAsUser` scheduled tasks disabled — Store does not even check in the background. |
+
+Apply both with one command:
+
+```powershell
+Disable-MsStoreAutoUpdate
+```
+
+Reverse with `Enable-MsStoreAutoUpdate`. Check current state with `Get-MsStoreAutoUpdate`. Manual updates via *Store → Library → Get updates* still work — that path starts `InstallService` on demand and applies updates you explicitly choose. Run it right after a fresh Windows reboot when nothing holds WSL files open, and the install completes in seconds.
+
+```powershell
+PS> Get-MsStoreAutoUpdate
+
+Effective            : Disabled
+AutoDownloadPolicy   : Disabled
+AutoDownloadValue    : 2
+ScanForUpdates       : Disabled
+ScanForUpdatesAsUser : Disabled
+```
+
+> [!NOTE]
+> On Canary/Insider builds Microsoft occasionally re-enables Store policies as part of telemetry. Re-run `Get-MsStoreAutoUpdate` after a cumulative update; rerun `Disable-MsStoreAutoUpdate` if anything came back.
 
 ## Compacting: known gotcha
 
