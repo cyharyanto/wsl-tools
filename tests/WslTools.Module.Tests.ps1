@@ -14,7 +14,14 @@ Describe 'WslTools module' {
 
     It 'exports the expected public cmdlets' {
         $exported = (Get-Module WslTools).ExportedFunctions.Keys | Sort-Object
-        $exported | Should -Be @('Get-WslDiskUsage', 'Get-WslDistro', 'Optimize-WslVhdx')
+        $exported | Should -Be @(
+            'Disable-MsStoreAutoUpdate',
+            'Enable-MsStoreAutoUpdate',
+            'Get-MsStoreAutoUpdate',
+            'Get-WslDiskUsage',
+            'Get-WslDistro',
+            'Optimize-WslVhdx'
+        )
     }
 
     It 'does not export private helpers' {
